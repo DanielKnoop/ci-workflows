@@ -1,0 +1,82 @@
+name: PlatformIO
+on:
+  workflow_call:
+    inputs:
+      environments:
+        description: JSON array of firmware environments
+        type: string
+        required: true
+      native:
+        description: Optional native test environment
+        type: string
+        default: ''
+      cppcheck:
+        type: boolean
+        default: false
+      artifacts:
+        type: boolean
+        default: false
+      platformio:
+        type: string
+        default: '6.2.0'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(inputs.environments) }}
+    env:
+      PIO_ENV: ${{ matrix.environment }}
+      PIO_VERSION: ${{ inputs.platformio }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "platformio==$PIO_VERSION"
+      - run: pio run -e "$PIO_ENV"
+      - if: inputs.artifacts
+        run: cp ".pio/build/$PIO_ENV/firmware.bin" "firmware-$PIO_ENV.bin"
+      - if: inputs.artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-${{ matrix.environment }}
+          path: firmware-${{ matrix.environment }}.bin
+          if-no-files-found: error
+          retention-days: 7
+
+  native:
+    if: inputs.native != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PIO_ENV: ${{ inputs.native }}
+      PIO_VERSION: ${{ inputs.platformio }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "platformio==$PIO_VERSION"
+      - run: pio test -e "$PIO_ENV"
+
+  cppcheck:
+    if: inputs.cppcheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - run: cppcheck --std=c++17 --error-exitcode=1 --enable=warning,performance --quiet -I src src
